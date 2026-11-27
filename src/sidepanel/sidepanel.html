@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NavAssist</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <!-- ── Header ───────────────────────────────────────────── -->
+  <header class="header">
+    <div class="header-brand">
+      <div class="logo">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="10" fill="url(#logoGrad)"/>
+          <path d="M8 12h8M12 8l4 4-4 4" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="logoGrad" x1="2" y1="2" x2="22" y2="22">
+              <stop offset="0%" stop-color="#6c63ff"/>
+              <stop offset="100%" stop-color="#a855f7"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <span class="brand-name">NavAssist</span>
+      <span id="ai-mode-badge" class="ai-mode-badge hidden">📱 On-Device</span>
+    </div>
+    <div class="header-actions">
+      <button id="btn-analyze" class="icon-btn" title="Analyze current page">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ── Page Context Banner ───────────────────────────────── -->
+  <div id="page-banner" class="page-banner hidden">
+    <span id="page-favicon">🌐</span>
+    <div class="page-info">
+      <span id="page-title" class="page-title">Loading...</span>
+      <span id="page-url" class="page-url">...</span>
+    </div>
+    <div id="analyzing-spinner" class="spinner hidden"></div>
+  </div>
+
+  <!-- ── Tab Navigation ────────────────────────────────────── -->
+  <nav class="tab-nav">
+    <button class="tab-btn active" data-tab="chat" id="tab-chat">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </svg>
+      Chat
+    </button>
+    <button class="tab-btn" data-tab="walkthrough" id="tab-walkthrough">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 12h18M3 6h18M3 18h18"/>
+      </svg>
+      Walkthrough
+    </button>
+    <button class="tab-btn" data-tab="pageinfo" id="tab-pageinfo">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      Page Info
+    </button>
+    <button class="tab-btn" data-tab="settings" id="tab-settings">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/>
+      </svg>
+      Settings
+    </button>
+  </nav>
+
+  <!-- ── Tab: Chat ─────────────────────────────────────────── -->
+  <section class="tab-panel active" id="panel-chat">
+    <div id="chat-messages" class="chat-messages">
+      <div class="welcome-msg">
+        <div class="welcome-icon">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="10" fill="url(#wGrad)"/>
+            <path d="M8 12h8M12 8l4 4-4 4" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <defs>
+              <linearGradient id="wGrad" x1="2" y1="2" x2="22" y2="22">
+                <stop offset="0%" stop-color="#6c63ff"/>
+                <stop offset="100%" stop-color="#a855f7"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <h2>Hi, I'm NavAssist!</h2>
+        <p>I can help you navigate this website. Ask me anything like:</p>
+        <div class="suggestion-chips">
+          <button class="chip" data-prompt="How do I create an account?">How do I create an account?</button>
+          <button class="chip" data-prompt="Where can I find my settings?">Where are settings?</button>
+          <button class="chip" data-prompt="How do I contact support?">How to contact support?</button>
+          <button class="chip" data-prompt="What can I do on this page?">What can I do here?</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="chat-error" class="error-banner hidden">
+      <span id="chat-error-text"></span>
+      <button id="btn-setup-link" class="link-btn hidden">Set up Firebase →</button>
+    </div>
+
+    <div class="chat-input-area">
+      <div class="chat-input-row">
+        <textarea id="chat-input" class="chat-input" placeholder="Ask me anything about this page…" rows="1"></textarea>
+        <button id="btn-send" class="send-btn" title="Send message">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+        </button>
+      </div>
+      <div class="chat-input-footer">
+        <button id="btn-clear-chat" class="text-btn">Clear chat</button>
+        <span class="context-status">
+          <span id="context-dot" class="dot dot-idle"></span>
+          <span id="context-label">No page context</span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Tab: Walkthrough ───────────────────────────────────── -->
+  <section class="tab-panel" id="panel-walkthrough">
+    <div class="walkthrough-header">
+      <h3>Guided Walkthrough</h3>
+      <p>Tell me what you want to accomplish, and I'll guide you step by step.</p>
+    </div>
+
+    <div id="walkthrough-goal-form" class="goal-form">
+      <label for="goal-input" class="form-label">What's your goal?</label>
+      <textarea id="goal-input" class="goal-input" placeholder="e.g. Book a flight to NYC, Reset my password, Find my order history…" rows="3"></textarea>
+      <button id="btn-generate-walkthrough" class="primary-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        Generate Walkthrough
+      </button>
+    </div>
+
+    <div id="walkthrough-steps" class="walkthrough-steps hidden">
+      <div class="walkthrough-meta">
+        <span id="walkthrough-goal-label" class="goal-label"></span>
+        <button id="btn-restart-walkthrough" class="text-btn">↩ New goal</button>
+      </div>
+      <div class="progress-bar-track">
+        <div id="progress-bar" class="progress-bar" style="width:0%"></div>
+      </div>
+      <div id="steps-list" class="steps-list"></div>
+    </div>
+
+    <div id="walkthrough-loading" class="loading-state hidden">
+      <div class="loading-dots">
+        <span></span><span></span><span></span>
+      </div>
+      <p>Generating your walkthrough…</p>
+    </div>
+  </section>
+
+  <!-- ── Tab: Page Info ─────────────────────────────────────── -->
+  <section class="tab-panel" id="panel-pageinfo">
+    <div class="pageinfo-header">
+      <h3>Page Structure</h3>
+      <button id="btn-refresh-pageinfo" class="icon-btn" title="Refresh">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="pageinfo-empty" class="empty-state">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1.5">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      <p>Click the 🔍 button to analyze the current page</p>
+      <button id="btn-analyze-pageinfo" class="primary-btn sm">Analyze Page</button>
+    </div>
+
+    <div id="pageinfo-content" class="pageinfo-content hidden">
+      <div class="info-section" id="info-headings">
+        <div class="info-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+          Headings
+        </div>
+        <div id="headings-list" class="info-list"></div>
+      </div>
+
+      <div class="info-section" id="info-nav">
+        <div class="info-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          Navigation
+        </div>
+        <div id="nav-list" class="info-list"></div>
+      </div>
+
+      <div class="info-section" id="info-buttons">
+        <div class="info-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="10" width="18" height="7" rx="1"/></svg>
+          Buttons & Actions
+        </div>
+        <div id="buttons-list" class="info-list"></div>
+      </div>
+
+      <div class="info-section" id="info-forms">
+        <div class="info-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>
+          Form Fields
+        </div>
+        <div id="forms-list" class="info-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Tab: Settings ─────────────────────────────────────── -->
+  <section class="tab-panel" id="panel-settings">
+    <div class="settings-content">
+      <h3>Settings</h3>
+
+      <!-- AI Mode -->
+      <div class="settings-group">
+        <div class="settings-group-title">AI Engine</div>
+
+        <label class="mode-option" id="mode-cloud" for="radio-cloud">
+          <input type="radio" id="radio-cloud" name="ai-mode" value="cloud" checked />
+          <div class="mode-card">
+            <div class="mode-icon cloud-icon">☁️</div>
+            <div class="mode-info">
+              <div class="mode-name">Cloud AI</div>
+              <div class="mode-desc">Gemini 2.0 Flash via Firebase — best quality, requires internet</div>
+            </div>
+            <div class="mode-check">✓</div>
+          </div>
+        </label>
+
+        <label class="mode-option" id="mode-ondevice" for="radio-ondevice">
+          <input type="radio" id="radio-ondevice" name="ai-mode" value="ondevice" />
+          <div class="mode-card">
+            <div class="mode-icon">📱</div>
+            <div class="mode-info">
+              <div class="mode-name">On-Device AI</div>
+              <div class="mode-desc">Gemini Nano — private &amp; offline, runs locally on your device</div>
+              <div id="ondevice-status" class="ondevice-status">Checking availability…</div>
+            </div>
+            <div class="mode-check">✓</div>
+          </div>
+        </label>
+
+        <div id="ondevice-warning" class="ondevice-warning hidden">
+          ⚠️ On-Device AI requires Chrome 127+ with hardware support and an initial model download (~1.7GB). Smaller context window than cloud.
+        </div>
+      </div>
+
+      <!-- Firebase Config Status -->
+      <div class="settings-group">
+        <div class="settings-group-title">Firebase Configuration</div>
+        <div id="firebase-status" class="firebase-status">
+          <div class="status-row">
+            <span id="firebase-status-icon" class="status-icon">⏳</span>
+            <span id="firebase-status-text">Checking configuration…</span>
+          </div>
+          <p class="settings-hint">
+            To configure Firebase, edit <code>src/background/background.js</code> and replace the <code>firebaseConfig</code> values with your own Firebase project credentials.
+          </p>
+          <a href="https://console.firebase.google.com" target="_blank" class="link-btn">Open Firebase Console →</a>
+        </div>
+      </div>
+
+      <!-- About -->
+      <div class="settings-group">
+        <div class="settings-group-title">About</div>
+        <div class="about-card">
+          <p>NavAssist v1.0.0</p>
+          <p>Powered by Firebase AI Logic + Gemini</p>
+          <p class="dim">Chrome Extension (Manifest V3)</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="sidepanel.js" type="module"></script>
+</body>
+</html>
