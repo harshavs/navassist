@@ -1,0 +1,17 @@
+{
+  "name": "navassist",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build && node postbuild.js",
+    "postbuild": "node postbuild.js"
+  },
+  "dependencies": {
+    "firebase": "^13.4.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

@@ -223,13 +223,26 @@
       <div class="settings-group">
         <div class="settings-group-title">AI Engine</div>
 
+        <label class="mode-option" id="mode-hybrid" for="radio-hybrid">
+          <input type="radio" id="radio-hybrid" name="ai-mode" value="hybrid" checked />
+          <div class="mode-card">
+            <div class="mode-icon">⚡</div>
+            <div class="mode-info">
+              <div class="mode-name">Hybrid <span style="font-size:10px;color:var(--success);font-weight:600">RECOMMENDED</span></div>
+              <div class="mode-desc">Firebase AI Logic auto-routes: on-device Gemini Nano when available, cloud Gemini Flash as fallback</div>
+              <div id="hybrid-status" class="ondevice-status checking">Checking on-device support…</div>
+            </div>
+            <div class="mode-check">✓</div>
+          </div>
+        </label>
+
         <label class="mode-option" id="mode-cloud" for="radio-cloud">
-          <input type="radio" id="radio-cloud" name="ai-mode" value="cloud" checked />
+          <input type="radio" id="radio-cloud" name="ai-mode" value="cloud" />
           <div class="mode-card">
             <div class="mode-icon cloud-icon">☁️</div>
             <div class="mode-info">
-              <div class="mode-name">Cloud AI</div>
-              <div class="mode-desc">Gemini 2.0 Flash via Firebase — best quality, requires internet</div>
+              <div class="mode-name">Cloud Only</div>
+              <div class="mode-desc">Gemini 3.8 Flash via Firebase — always uses cloud, best quality, requires internet</div>
             </div>
             <div class="mode-check">✓</div>
           </div>
@@ -240,8 +253,8 @@
           <div class="mode-card">
             <div class="mode-icon">📱</div>
             <div class="mode-info">
-              <div class="mode-name">On-Device AI</div>
-              <div class="mode-desc">Gemini Nano — private &amp; offline, runs locally on your device</div>
+              <div class="mode-name">On-Device Only</div>
+              <div class="mode-desc">Gemini Nano — fully private &amp; offline, no cloud fallback</div>
               <div id="ondevice-status" class="ondevice-status">Checking availability…</div>
             </div>
             <div class="mode-check">✓</div>

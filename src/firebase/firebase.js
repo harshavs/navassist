@@ -47,7 +47,7 @@ function initFirebase() {
     ai = getAI(app, { backend: new GoogleAIBackend() });
     
     cloudModel = getGenerativeModel(ai, {
-      model: "gemini-2.0-flash",
+      model: "gemini-3.8-flash",
       systemInstruction: NAVIGATION_SYSTEM_PROMPT,
     });
     
@@ -69,7 +69,7 @@ export function getModel(mode = "cloud") {
   if (mode === "ondevice") {
     // Firebase AI Logic hybrid: prefer on-device Gemini Nano, fall back to cloud
     return getGenerativeModel(ai, {
-      model: "gemini-2.0-flash",
+      model: "gemini-3.8-flash",
       systemInstruction: NAVIGATION_SYSTEM_PROMPT,
       // Note: On-device mode uses Chrome's built-in Gemini Nano when available
       // The 'mode' field here uses Firebase's hybrid routing

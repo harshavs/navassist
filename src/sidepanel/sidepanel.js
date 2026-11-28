@@ -5,7 +5,7 @@
 
 // ── State ────────────────────────────────────────────────────
 let pageContext = null;
-let currentAiMode = "cloud";
+let currentAiMode = "hybrid";
 let activeWalkthroughSteps = [];
 let currentStepIndex = -1;
 let isAiLoading = false;
@@ -104,11 +104,15 @@ function setContextStatus(state, label) {
 // ── AI Mode ───────────────────────────────────────────────────
 function setAiMode(mode) {
   currentAiMode = mode;
-  if (mode === "ondevice") {
+  if (mode === "hybrid") {
+    aiModeBadge.classList.remove("hidden");
+    aiModeBadge.textContent = "⚡ Hybrid";
+  } else if (mode === "ondevice") {
     aiModeBadge.classList.remove("hidden");
     aiModeBadge.textContent = "📱 On-Device";
   } else {
-    aiModeBadge.classList.add("hidden");
+    aiModeBadge.classList.remove("hidden");
+    aiModeBadge.textContent = "☁️ Cloud";
   }
 }
 
@@ -431,8 +435,13 @@ document.querySelectorAll('input[name="ai-mode"]').forEach(radio => {
 
 async function checkOnDeviceAvailability() {
   const statusEl = document.getElementById("ondevice-status");
+  const hybridStatusEl = document.getElementById("hybrid-status");
   statusEl.textContent = "Checking availability…";
   statusEl.className = "ondevice-status checking";
+  if (hybridStatusEl) {
+    hybridStatusEl.textContent = "Checking on-device support…";
+    hybridStatusEl.className = "ondevice-status checking";
+  }
 
   const resp = await sendMessage({ type: "CHECK_ONDEVICE" });
   const status = resp?.status ?? "unsupported";
@@ -444,27 +453,37 @@ async function checkOnDeviceAvailability() {
     statusEl.className = "ondevice-status available";
     ondeviceOption.style.opacity = "1";
     document.getElementById("radio-ondevice").disabled = false;
+    if (hybridStatusEl) {
+      hybridStatusEl.textContent = "✓ On-device Gemini Nano available — will auto-route";
+      hybridStatusEl.className = "ondevice-status available";
+    }
   } else if (status === "after-download") {
     statusEl.textContent = "⬇ Available after download (~1.7GB)";
     statusEl.className = "ondevice-status available";
     ondeviceOption.style.opacity = "1";
     document.getElementById("radio-ondevice").disabled = false;
+    if (hybridStatusEl) {
+      hybridStatusEl.textContent = "⬇ On-device needs download — will use cloud until ready";
+      hybridStatusEl.className = "ondevice-status available";
+    }
   } else {
     statusEl.textContent = "✗ Not available on this device";
     statusEl.className = "ondevice-status unavailable";
     ondeviceOption.style.opacity = "0.5";
     document.getElementById("radio-ondevice").disabled = true;
+    if (hybridStatusEl) {
+      hybridStatusEl.textContent = "ℹ No on-device support — hybrid will use cloud";
+      hybridStatusEl.className = "ondevice-status unavailable";
+    }
   }
 
-  // Firebase config check (simple heuristic)
+  // Firebase config check
   const fbStatusIcon = document.getElementById("firebase-status-icon");
   const fbStatusText = document.getElementById("firebase-status-text");
-  
-  // We attempt a ping — if service worker responds, Firebase init is at least attempted
   const ping = await sendMessage({ type: "PING" });
   if (ping?.success) {
     fbStatusIcon.textContent = "✅";
-    fbStatusText.textContent = "Service worker connected";
+    fbStatusText.textContent = "Firebase AI Logic connected";
   } else {
     fbStatusIcon.textContent = "❌";
     fbStatusText.textContent = "Could not connect to background service";

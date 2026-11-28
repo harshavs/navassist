@@ -1,14 +1,27 @@
 // ============================================================
 // NavAssist — Service Worker (Background)
-// Uses Gemini REST API directly — no external SDK imports needed.
-// This avoids Chrome MV3's restriction on external URL imports.
+// Uses Firebase AI Logic SDK with Hybrid inference mode.
+// Vite bundles this into dist/background.js for Chrome to load.
 // ============================================================
 
-// ── CONFIG — Replace with your values from Firebase Console ──
-// Firebase Console → Project Settings → Your apps → Web app
-const GEMINI_API_KEY = "AIzaSyCNBLDKqIeOflL_TkQfn81Yw-5OrejBnIA"; // Your Firebase Web API key
-const GEMINI_MODEL   = "gemini-2.0-flash";
-const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+import { initializeApp } from "firebase/app";
+import { initializeAppCheck, CustomProvider } from "firebase/app-check";
+import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from "firebase/ai";
+
+// ── Firebase Config (injected at build time from .env.local or CI secrets) ──
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+};
+
+if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+  console.error("[NavAssist] Missing Firebase config. Copy .env.example to .env.local and run npm run build.");
+}
 
 const NAVIGATION_SYSTEM_PROMPT = `You are NavAssist, an expert AI navigation assistant embedded in a browser extension.
 Your sole purpose is to help users navigate and understand websites.
@@ -16,85 +29,98 @@ Your sole purpose is to help users navigate and understand websites.
 When given page context (title, headings, links, forms, buttons), you:
 1. Answer questions about where to find things on the page concisely (2-5 sentences max)
 2. Give clear, step-by-step instructions referencing visible element text
-3. For walkthrough requests, return ONLY valid JSON (no markdown): { "steps": [ { "instruction": "...", "selector": "CSS selector string or null", "action": "click|scroll|fill|observe" } ] }
+3. For walkthrough requests, return ONLY valid JSON (no markdown code blocks, no explanation, raw JSON only). Format: { "steps": [ { "instruction": "...", "selector": "CSS selector string or null", "action": "click|scroll|fill|observe" } ] }
 4. Be friendly, precise, and always reference what the user can see on screen
 
 You have full awareness of the page structure provided in [PAGE CONTEXT] blocks.`;
 
-// ── Walkthrough state (keyed by tabId) ───────────────────────
-const walkthroughs = {};
+// ── Firebase App Check (Debug Token for local testing) ───────
+const firebaseApp = initializeApp(firebaseConfig);
 
-// ── Gemini REST API Call ──────────────────────────────────────
-/**
- * Call the Gemini REST API with a conversation history.
- * @param {Array} history - Array of {role, parts:[{text}]} objects
- * @param {string} userMessage - The latest user message
- * @returns {string} - The AI response text
- */
-async function callGemini(history, userMessage) {
-  const contents = [
-    // Include conversation history
-    ...history,
-    // Add the new user message
-    { role: "user", parts: [{ text: userMessage }] }
-  ];
-
-  const body = {
-    system_instruction: {
-      parts: [{ text: NAVIGATION_SYSTEM_PROMPT }]
-    },
-    contents,
-    generationConfig: {
-      temperature: 0.7,
-      maxOutputTokens: 1024,
-    }
-  };
-
-  const response = await fetch(GEMINI_API_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+const appCheckDebugToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN;
+if (appCheckDebugToken) {
+  self.FIREBASE_APPCHECK_DEBUG_TOKEN =
+    appCheckDebugToken === "true" ? true : appCheckDebugToken;
+  initializeAppCheck(firebaseApp, {
+    provider: new CustomProvider({
+      getToken: () =>
+        Promise.reject(new Error("App Check CustomProvider is only used with a debug token.")),
+    }),
+    isTokenAutoRefreshEnabled: true,
   });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    const msg = err?.error?.message || `HTTP ${response.status}`;
-    throw new Error(msg);
-  }
-
-  const data = await response.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error("Empty response from Gemini");
-  return text;
 }
 
-/**
- * Call Gemini for on-device mode — falls back to same REST API
- * but we try Chrome's built-in AI first if available.
- */
-async function callOnDevice(history, userMessage) {
-  try {
-    if (self.ai?.languageModel) {
-      const caps = await self.ai.languageModel.capabilities();
-      if (caps.available === "readily" || caps.available === "after-download") {
-        const session = await self.ai.languageModel.create({
-          systemPrompt: NAVIGATION_SYSTEM_PROMPT
-        });
-        // Build a simple text prompt from history
-        const histText = history
-          .map(h => `${h.role === "user" ? "User" : "Assistant"}: ${h.parts[0].text}`)
-          .join("\n");
-        const fullPrompt = histText ? `${histText}\nUser: ${userMessage}` : userMessage;
-        const result = await session.prompt(fullPrompt);
-        session.destroy();
-        return result;
-      }
-    }
-  } catch (e) {
-    console.warn("[NavAssist] On-device failed, falling back to cloud:", e.message);
+// ── Firebase AI Logic initialization ─────────────────────────
+const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
+
+// ── Create models for each inference mode ────────────────────
+
+// Cloud-only model (Gemini 3.8 Flash)
+const cloudModel = getGenerativeModel(ai, {
+  model: "gemini-3.8-flash",
+  systemInstruction: { parts: [{ text: NAVIGATION_SYSTEM_PROMPT }] },
+});
+
+// Hybrid model: prefers on-device Gemini Nano, falls back to cloud
+const hybridModel = getGenerativeModel(ai, {
+  mode: InferenceMode.PREFER_ON_DEVICE, // Firebase AI Logic hybrid inference
+  inCloudParams: {
+    model: "gemini-3.8-flash",
+    systemInstruction: { parts: [{ text: NAVIGATION_SYSTEM_PROMPT }] },
+  },
+  onDeviceParams: {
+    createOptions: {
+      initialPrompts: [{ role: "system", content: NAVIGATION_SYSTEM_PROMPT }],
+    },
+  },
+});
+
+// On-device only model (will fail if Nano unavailable)
+const onDeviceOnlyModel = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_ON_DEVICE,
+  onDeviceParams: {
+    createOptions: {
+      initialPrompts: [{ role: "system", content: NAVIGATION_SYSTEM_PROMPT }],
+    },
+  },
+});
+
+console.log("[NavAssist] Firebase AI Logic initialized with Hybrid support ✓");
+
+// ── State ────────────────────────────────────────────────────
+const walkthroughs = {}; // keyed by tabId
+
+// ── Model selection ──────────────────────────────────────────
+function selectModel(mode) {
+  switch (mode) {
+    case "hybrid":     return hybridModel;
+    case "ondevice":   return onDeviceOnlyModel;
+    case "cloud":
+    default:           return cloudModel;
   }
-  // Fall back to cloud
-  return callGemini(history, userMessage);
+}
+
+// ── Retry Helper for transient 503 / 429 backend errors ──────
+async function withRetry(fn, maxRetries = 2) {
+  let lastErr;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = err?.message || "";
+      const isTransient =
+        msg.includes("503") ||
+        msg.includes("429") ||
+        msg.includes("Deadline expired") ||
+        msg.includes("UNAVAILABLE");
+      if (!isTransient || attempt === maxRetries) throw err;
+      const delayMs = 1000 * Math.pow(2, attempt);
+      console.warn(`[NavAssist] Transient error (attempt ${attempt + 1}), retrying in ${delayMs}ms…`, msg);
+      await new Promise(r => setTimeout(r, delayMs));
+    }
+  }
+  throw lastErr;
 }
 
 // ── Tab Utilities ─────────────────────────────────────────────
@@ -111,9 +137,9 @@ async function sendToContentScript(tabId, message) {
     try {
       await chrome.scripting.executeScript({
         target: { tabId },
-        files: ["src/content/content.js"]
+        files: ["content/content.js"]
       });
-      await new Promise(r => setTimeout(r, 100)); // brief wait for injection
+      await new Promise(r => setTimeout(r, 150));
       return await chrome.tabs.sendMessage(tabId, message);
     } catch (e2) {
       return { success: false, error: "Could not reach content script: " + e2.message };
@@ -121,7 +147,7 @@ async function sendToContentScript(tabId, message) {
   }
 }
 
-// ── Chat History (chrome.storage) ─────────────────────────────
+// ── Chat History ──────────────────────────────────────────────
 async function getHistory(tabId) {
   const key = `history_${tabId}`;
   const result = await chrome.storage.local.get(key);
@@ -130,21 +156,20 @@ async function getHistory(tabId) {
 
 async function saveHistory(tabId, history) {
   const key = `history_${tabId}`;
-  await chrome.storage.local.set({ [key]: history.slice(-20) }); // keep last 20 turns
+  await chrome.storage.local.set({ [key]: history.slice(-20) });
 }
 
 // ── Page Context Formatter ────────────────────────────────────
 function buildPrompt(userMessage, pageContext) {
   if (!pageContext) return userMessage;
   let ctx = `[PAGE CONTEXT]\n`;
-  ctx += `URL: ${pageContext.url}\n`;
-  ctx += `Title: ${pageContext.title}\n`;
+  ctx += `URL: ${pageContext.url}\nTitle: ${pageContext.title}\n`;
   if (pageContext.metaDescription) ctx += `Description: ${pageContext.metaDescription}\n`;
   if (pageContext.headings?.length) {
     ctx += `Headings: ${pageContext.headings.map(h => `${h.level}: ${h.text}`).join(" | ")}\n`;
   }
   if (pageContext.navLinks?.length) {
-    ctx += `Nav: ${pageContext.navLinks.slice(0, 10).map(l => l.text).join(", ")}\n`;
+    ctx += `Nav: ${pageContext.navLinks.slice(0, 12).map(l => l.text).join(", ")}\n`;
   }
   if (pageContext.buttons?.length) {
     ctx += `Buttons: ${pageContext.buttons.slice(0, 10).join(", ")}\n`;
@@ -153,7 +178,7 @@ function buildPrompt(userMessage, pageContext) {
     ctx += `Forms: ${pageContext.formFields.map(f => f.label).join(", ")}\n`;
   }
   if (pageContext.bodyText) {
-    ctx += `Content: ${pageContext.bodyText.substring(0, 1000)}\n`;
+    ctx += `Content: ${pageContext.bodyText.substring(0, 1200)}\n`;
   }
   ctx += `[/PAGE CONTEXT]\n\n`;
   return ctx + userMessage;
@@ -178,7 +203,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       console.error("[NavAssist] Error:", err);
       sendResponse({ success: false, error: err.message });
     });
-  return true; // keep channel open for async response
+  return true; // async response
 });
 
 async function handleMessage(message, sender) {
@@ -199,73 +224,80 @@ async function handleMessage(message, sender) {
       return await sendToContentScript(tabId, { type: "GET_PAGE_CONTEXT" });
     }
 
+    // ── AI Chat (Firebase AI Logic with Hybrid) ──────────
     case "AI_CHAT": {
       const { userMessage, pageContext, mode = "cloud" } = message;
-      const history = await getHistory(tabId);
+      const model = selectModel(mode);
 
-      // Convert stored history to Gemini format
-      const geminiHistory = history.map(h => ({
-        role: h.role === "ai" ? "model" : "user",
-        parts: [{ text: h.content }]
-      }));
-
-      const prompt = buildPrompt(userMessage, pageContext);
-
-      let responseText;
       try {
-        if (mode === "ondevice") {
-          responseText = await callOnDevice(geminiHistory, prompt);
-        } else {
-          responseText = await callGemini(geminiHistory, prompt);
-        }
+        const history = await getHistory(tabId);
+
+        // Build Gemini-compatible conversation history
+        const geminiHistory = history.map(h => ({
+          role: h.role === "ai" ? "model" : "user",
+          parts: [{ text: h.content }]
+        }));
+
+        // Start a multi-turn chat session
+        const chat = model.startChat({ history: geminiHistory });
+        const prompt = buildPrompt(userMessage, pageContext);
+
+        const result = await withRetry(() => chat.sendMessage(prompt));
+        const responseText = result.response.text();
+
+        // Persist history
+        history.push({ role: "user", content: userMessage });
+        history.push({ role: "ai",   content: responseText });
+        await saveHistory(tabId, history);
+
+        return { success: true, response: responseText };
       } catch (err) {
-        const isKeyError = err.message.includes("API_KEY") || err.message.includes("401") || err.message.includes("403");
+        console.error("[NavAssist] AI_CHAT error:", err);
+        const isKeyError = err.message?.includes("API_KEY") ||
+                           err.message?.includes("401") ||
+                           err.message?.includes("403") ||
+                           err.code === "auth/invalid-api-key";
         if (isKeyError) {
           return { success: false, error: "api_key_invalid", message: "API key error: " + err.message };
         }
         return { success: false, error: err.message };
       }
-
-      // Persist history
-      history.push({ role: "user",  content: userMessage });
-      history.push({ role: "ai",    content: responseText });
-      await saveHistory(tabId, history);
-
-      return { success: true, response: responseText };
     }
 
+    // ── Generate Walkthrough Steps ────────────────────────
     case "GENERATE_WALKTHROUGH": {
       const { goal, pageContext, mode = "cloud" } = message;
-      const prompt = buildPrompt(
-        `The user wants to accomplish: "${goal}"\n\nGenerate a step-by-step walkthrough as ONLY valid JSON (no markdown code blocks, no explanation, raw JSON only).\nFormat: {"steps":[{"instruction":"...","selector":"CSS selector or null","action":"click|scroll|fill|observe"}]}`,
-        pageContext
-      );
+      const model = selectModel(mode);
 
-      let text;
       try {
-        text = mode === "ondevice"
-          ? await callOnDevice([], prompt)
-          : await callGemini([], prompt);
+        const prompt = buildPrompt(
+          `The user wants to accomplish: "${goal}"\n\nGenerate a step-by-step walkthrough as ONLY valid JSON (no markdown code blocks, no explanation, raw JSON only).\nFormat: {"steps":[{"instruction":"...","selector":"CSS selector or null","action":"click|scroll|fill|observe"}]}`,
+          pageContext
+        );
+
+        const result = await withRetry(() => model.generateContent(prompt));
+        const text = result.response.text().trim();
+
+        let steps = [];
+        try {
+          const jsonMatch = text.match(/\{[\s\S]*\}/);
+          const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+          steps = parsed.steps || [];
+        } catch {
+          steps = text.split("\n")
+            .filter(l => l.trim())
+            .map(l => ({ instruction: l.replace(/^\d+\.\s*/, "").trim(), selector: null, action: "observe" }));
+        }
+
+        walkthroughs[tabId] = { steps, currentStep: 0, goal };
+        return { success: true, steps, goal };
       } catch (err) {
+        console.error("[NavAssist] WALKTHROUGH error:", err);
         return { success: false, error: err.message };
       }
-
-      let steps = [];
-      try {
-        const jsonMatch = text.trim().match(/\{[\s\S]*\}/);
-        const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : text);
-        steps = parsed.steps || [];
-      } catch {
-        // Plain text fallback
-        steps = text.split("\n")
-          .filter(l => l.trim())
-          .map(l => ({ instruction: l.replace(/^\d+\.\s*/, "").trim(), selector: null, action: "observe" }));
-      }
-
-      walkthroughs[tabId] = { steps, currentStep: 0, goal };
-      return { success: true, steps, goal };
     }
 
+    // ── Advance Walkthrough Step ──────────────────────────
     case "WALKTHROUGH_STEP": {
       const { stepIndex } = message;
       const wt = walkthroughs[tabId];
@@ -304,7 +336,7 @@ async function handleMessage(message, sender) {
     }
 
     case "GET_SETTINGS": {
-      const result = await chrome.storage.sync.get(["aiMode", "showBadge"]);
+      const result = await chrome.storage.sync.get(["aiMode"]);
       return { success: true, settings: result };
     }
 
@@ -323,7 +355,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   await chrome.sidePanel.open({ tabId: tab.id });
 });
 
-// ── Cleanup when tabs close ───────────────────────────────────
+// ── Cleanup on tab close ──────────────────────────────────────
 chrome.tabs.onRemoved.addListener((tabId) => {
   chrome.storage.local.remove(`history_${tabId}`);
   delete walkthroughs[tabId];

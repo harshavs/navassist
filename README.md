@@ -11,8 +11,9 @@
 | 💬 **AI Chat** | Ask questions about the current page. AI answers using the page's actual content |
 | 🗺️ **Guided Walkthroughs** | Describe your goal → AI generates steps → each step highlights the exact element |
 | 🔍 **Page Info** | View extracted headings, navigation links, buttons, and form fields |
-| ☁️ **Cloud AI** | Gemini 2.0 Flash via Firebase (default, best quality) |
-| 📱 **On-Device AI** | Chrome's Gemini Nano (optional, private & offline) |
+| ⚡ **Hybrid AI** | Firebase AI Logic (`PREFER_ON_DEVICE`): uses Gemini Nano locally when available, falls back to cloud Gemini Flash (default) |
+| ☁️ **Cloud AI** | Gemini 3.8 Flash via Firebase (always cloud, best quality) |
+| 📱 **On-Device AI** | Chrome's Gemini Nano (strictly local, private & offline) |
 
 ---
 
@@ -28,31 +29,42 @@
 
 ### 2. Add Your Firebase Config
 
-Open **`src/background/background.js`** and replace the placeholder config:
+Copy `.env.example` to `.env.local` (which is git-ignored) and fill in your Firebase values:
 
-```javascript
-// Find this near the top of background.js and replace with YOUR values:
-const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",           // ← Replace
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",   // ← Replace
-  projectId: "YOUR_PROJECT_ID",     // ← Replace
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",   // ← Replace
-  appId: "YOUR_APP_ID"              // ← Replace
-};
+```bash
+cp .env.example .env.local
 ```
 
-> ⚠️ **Important**: Never commit real API keys to public repositories.
+```env
+VITE_FIREBASE_API_KEY=YOUR_API_KEY
+VITE_FIREBASE_AUTH_DOMAIN=YOUR_PROJECT_ID.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=YOUR_PROJECT_ID
+VITE_FIREBASE_STORAGE_BUCKET=YOUR_PROJECT_ID.firebasestorage.app
+VITE_FIREBASE_MESSAGING_SENDER_ID=YOUR_MESSAGING_SENDER_ID
+VITE_FIREBASE_APP_ID=YOUR_APP_ID
+VITE_FIREBASE_MEASUREMENT_ID=YOUR_MEASUREMENT_ID
+```
 
-### 3. Load the Extension in Chrome
+> ⚠️ **Important**: Never commit `.env.local` or `dist/` (Vite injects your env variables into `dist/` at build time). Both are listed in `.gitignore`. For GitHub Actions builds, add the same 7 keys under **Settings → Secrets and variables → Actions**.
+
+### 3. Install & Build the Extension
+
+```bash
+npm install
+npm run build
+```
+
+This bundles the Firebase AI Logic SDK and extension scripts with Vite and outputs the loadable extension into `dist/`.
+
+### 4. Load the Extension in Chrome
 
 1. Open Chrome → go to `chrome://extensions`
 2. Enable **Developer mode** (top-right toggle)
 3. Click **Load unpacked**
-4. Select the `navassist/` folder (the one containing `manifest.json`)
+4. Select the **`navassist/dist/`** folder (the built output containing `manifest.json`)
 5. The NavAssist icon will appear in your Chrome toolbar!
 
-### 4. Use It
+### 5. Use It
 
 1. Navigate to any website
 2. Click the **NavAssist icon** in the toolbar → the side panel opens
@@ -65,7 +77,11 @@ const firebaseConfig = {
 
 ```
 navassist/
-├── manifest.json                # Chrome Extension manifest (MV3)
+├── manifest.json                # Source Chrome Extension manifest (MV3)
+├── package.json                 # Dependencies (firebase, vite) & build scripts
+├── vite.config.js               # Vite multi-entry bundler config
+├── postbuild.js                 # Copies static assets & generates dist/manifest.json
+├── dist/                        # Built extension (load this folder in Chrome)
 ├── icons/                       # Extension icons
 │   ├── icon16.png
 │   ├── icon32.png
@@ -73,7 +89,7 @@ navassist/
 │   └── icon128.png
 └── src/
     ├── background/
-    │   └── background.js        # Service worker + Firebase AI Logic
+    │   └── background.js        # Service worker + Firebase AI Logic (Hybrid/Cloud/On-Device)
     ├── content/
     │   └── content.js           # DOM scraper + element highlighter
     ├── firebase/
@@ -90,15 +106,19 @@ navassist/
 
 ## 🔧 AI Mode Options
 
-### ☁️ Cloud AI (Default)
-- Uses **Gemini 2.0 Flash** via Firebase AI Logic
+### ⚡ Hybrid AI (Default)
+- Uses Firebase AI Logic `InferenceMode.PREFER_ON_DEVICE`
+- Automatically runs on Chrome's built-in **Gemini Nano** when available, and falls back to **Gemini 3.8 Flash** in the cloud if unavailable or offline
+
+### ☁️ Cloud Only
+- Uses **Gemini 3.8 Flash** via Firebase AI Logic
 - Requires internet connection and Firebase setup
 - Best quality, large context window (handles complex pages)
 - Requires a Firebase project with AI Logic enabled
 
-### 📱 On-Device AI (Optional)
-- Uses Chrome's built-in **Gemini Nano**
-- Private — data never leaves your device
+### 📱 On-Device Only
+- Uses Chrome's built-in **Gemini Nano** (`InferenceMode.ONLY_ON_DEVICE`)
+- Private — data never leaves your device, no cloud fallback
 - Works offline
 - Requirements:
   - Chrome 127 or later
